@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "operations": {
+    "recipe": 26,
+    "link": 27,
+    "sync": 28
+  },
+  "capabilities": {
+    "auto": 1,
+    "direct": 2,
+    "first": 4,
+    "relock": 8,
+    "follow": 32,
+    "recipe": 64,
+    "saved_v10": 128
+  },
+  "link_reasons": [
+    "ready",
+    "first",
+    "duplicate",
+    "retry",
+    "non-motion",
+    "backpressure",
+    "gap",
+    "paused",
+    "pending",
+    "legacy-peer",
+    "uncalibrated",
+    "no-memory",
+    "ineligible",
+    "waiting-reference"
+  ],
+  "recipe": {
+    "landing": [
+      "stock",
+      null,
+      "450",
+      "12.5",
+      "6.25"
+    ],
+    "high_dpi": [
+      "stock",
+      "off",
+      "light",
+      "medium",
+      "heavy"
+    ],
+    "deadzone": [
+      "stock",
+      "off",
+      null,
+      "steady"
+    ],
+    "downshift": [
+      "stock",
+      "suppress"
+    ]
+  },
+  "devices": {
+    "THORN_V2": {
+      "platform": 0,
+      "native_8k_us": 115
+    },
+    "MAYA_X_V2": {
+      "platform": 1,
+      "native_8k_us": 120
+    },
+    "MAYA_S_V2": {
+      "platform": 1,
+      "native_8k_us": 120
+    },
+    "PONG_ZERO": {
+      "platform": 0
+    }
+  }
+}

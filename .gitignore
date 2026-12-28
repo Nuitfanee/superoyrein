@@ -1,0 +1,15 @@
+/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+/build/
+/firmware/
+/jlink/
+/backups/
+/.panel/
+*.hex
+*.xvi
+*.bin
+*.exe
+*.idb
+*.i64

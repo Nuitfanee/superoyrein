@@ -1,0 +1,92 @@
+"""Shared native worker ABI, policy state and Thumb snippets for PONG PAW3950."""
+from superlamzu.builds.common import assemble
+from superlamzu.config import protocol as P
+from superlamzu.platforms.thumb import call, tail
+from superlamzu.targets.pong_zero import MOUSE, MOUSE_POLICY_SITES, MOUSE_POLICY_STATE
+
+from . import pong_ceilite as ce
+
+
+STATE = MOUSE_POLICY_STATE
+NATIVE_GROUP1 = 0x0E06E8F4
+INGRESS_SOURCE, NATIVE_INGRESS = 0x0E0885F0, 0x23002804
+COMMAND_CALL = 0x0E06FE3A
+NATIVE_QUEUE_INIT, QUEUE_REBUILD_CALL = 0x0E0720C4, 0x0E071D72
+NATIVE_BSS_CLEAR = 0x0E07AAB8
+POST = 0x0E07C43C
+WAIT_TO_POST = 0x0E07C430
+READY = 0x2300D963
+GATE, NATIVE_BUS_IDLE, NATIVE_BUS_ENTER = 0x0E08338C, 0x0E07C67C, 0x0E07C698
+WORKER_DISPATCH, WORKER_SWITCH = 0x0E07CCD2, 0x0E07CCDA
+WORKER_RELEASE = 0x0E07CCBE
+WORKER_EVENT_STACK = 4
+NATIVE_MODE5 = 0x0E07CDC6
+MODE5_RECIPE, MODE5_WAIT, MODE5_WAIT_US = 0x0E083F94, 0x0E083346, 20000
+MODE5_COMMIT = 0x0E07CDD8
+EVENT = 14
+RECIPES = (0x0E0849DE, 0x0E084692, 0x0E08436A, 0x0E083998, 0x0E083C96)
+USB_LR = 0x0E0704C9
+RF_LRS = (0x23002F0F,)
+SUPPORT = P.POLICY_MASK
+DEFAULT = P.POLICY_DEFAULT
+REQUEST_TAG, RATE_FLAG = 0x80, 0x08
+CE_RECIPE = 0x41
+WORK_BITS, WORK_ACTIVE, WORK_STALE, REPOST = 3, 1, 2, 4
+# The low nibble is recipe publication state, the high nibble the native
+# PAW thread's sole work receipt.
+WORK_HELD, CPI_HELD, WORK_RETIRED, WORK_PAUSED = 0x10, 0x20, 0x40, 0x80
+RECIPE_PENDING = 0x10
+LOD_EVENT, LOD_CHOICE, RIPPLE_EVENT, RIPPLE_CHOICE = 5, 0x2300D95D, 7, 0x2300D95B
+OPTICS, LOD_RECEIPT, LOD_PENDING = 7, 0x03, 0x04
+RIPPLE_RECEIPT, RIPPLE_PENDING, RIPPLE_LAST, OPTICS_NATIVE = 0x18, 0x20, 0x40, 0x80
+OPTICS_PENDING = LOD_PENDING | RIPPLE_PENDING
+SAVE_PRIMASK = ".hword 0xf3ef,0x8c10"  # mrs r12, primask (M-profile)
+LOAD_PRIMASK = ".hword 0xf38c,0x8810"  # msr primask, r12
+USB_SET, USB_GET = 0x0E0704A4, 0x0E0704D4
+USB_DEVICE, USB_BUFFER = 0x230058D4, 0x2302A000
+MAILBOX, MAILBOX_BUSY = 0x2300A920, 0x2300C9A0
+CONFIG_SIGNAL, CONFIG_MUTEX = 0x23007824, 0x2300A90C
+CONFIG_WORKER, CONFIG_RELEASED = 0x0E06FDF4, 0x0E06FE9C
+SENSOR_QUEUE, SENSOR_BUFFER = 0x2300B4E0, 0x2302B000
+SENSOR_OWNED = 0x2300B584
+SENSOR_WORKER, SENSOR_RELEASED = 0x0E07CC9C, 0x0E07CCC2
+SENSOR_BUSY = 0x2300B580
+WARM_EVENT, WARM_PENDING, WARM_ACTIVE = 15, 4, 8
+WARM_PROBE, WARM_ATTACH, WARM_RESUME = 0x0E0703CA, 0x0E07CB6A, 0x0E07CB90
+WARM_SUSPEND, WARM_SHUTDOWN = 0x0E07C812, 0x0E07C7E6
+WARM_SHUTDOWN_RELEASE, WARM_STANDBY_RELEASE = 0x0E07C800, 0x0E07C8BC
+WARM_STOP, NATIVE_SPI_STOP = 0x0E06B9D8, 0x0E06BD9C
+WARM_STATUS, WARM_REST = 0x2300D957, 0x2300D959
+SPI_TRANSFER, SPI_READY = 0x230017F4, 0x0E07D8BE
+SPI_RX_POINTER, SPI_TX_POINTER = 0x23009FC8, 0x23009FCC
+SPI_READ_BUF, SPI_WRITE_BUF = 0x2302C000, 0x2302C010
+POLICY_FIELDS = ((5, 0x44), (0, 0x4F), (0, 0x4E), (0, 0x52), (0, 0x51))
+RATE_WORK_INIT, RATE_WORK_HANDLER = 0x0E06DCD4, 0x23008E54
+PROFILE_RATE, FIRST_ORIGIN, SECOND_ORIGIN = 0x23008118, 0x2300C9BD, 0x2300C9BC
+
+
+def _thumb_call(address):
+    return call(address, target=MOUSE)
+
+
+def _thumb_tail(address):
+    return tail(address, target=MOUSE)
+
+
+def _patch(b, site, source, reason, *, runtime=None):
+    b.patch(site, MOUSE_POLICY_SITES[site], assemble(source, runtime or site), reason)
+
+
+def _request(out, state):
+    return [f"ldrb {out},[{state}]", f"tst {out},#{REQUEST_TAG}", "ite eq",
+            f"moveq {out},#{DEFAULT}", f"andne {out},{out},#{SUPPORT}"]
+
+
+def _rate_flag(out, scratch):
+    return [f"ldr {scratch},={ce.RATE:#x}", f"ldrb {scratch},[{scratch}]",
+            *ce.eligible_lines(out, scratch), f"lsls {out},#3"]
+
+
+def _retire_work(flags, state):
+    return [f"ldrb {flags},[{state},#5]", f"tst {flags},#{WORK_BITS}", "itt ne",
+            f"bicne {flags},{flags},#{WORK_BITS}", f"orrne {flags},{flags},#{WORK_STALE}"]
