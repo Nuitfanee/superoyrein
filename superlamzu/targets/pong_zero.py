@@ -324,6 +324,9 @@ RECEIVER_USB_RATE_SITES = {
     0x0E0B2CB8: bytes.fromhex("174b9847"),                  # both resume paths, before publishing state 2
     0x0E0B3C50: bytes.fromhex("0f4bd3e8af4fc4b9"),          # native RF-up callback's blocked decision
     0x0E0C2D58: bytes.fromhex("1d180023"),                  # native HID IN completion pointer
+    0x0E0C36BC: bytes.fromhex("08b502f06dfd0021"),          # start native SOF routing
+    0x0E0C3760: bytes.fromhex("00221020104b1149"),          # return to free-running TIMER130
+    0x0E0C3838: bytes.fromhex("fff740ffbde80840fff756bf"),  # rearm from the inactive SOF callback
     0x0E0C3D08: bytes.fromhex("2148118002f00afad1e7"),      # motion claim timeout, RAM timer callback
     0x0E0C4132: bytes.fromhex("062b1ed19df81730a3b9"),      # queued RF link status, RAM worker
     0x0E0C610C: bytes.fromhex("5ff800f021b10b0e"),          # copied no-wait app queue put veneer

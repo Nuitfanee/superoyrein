@@ -7,6 +7,7 @@ from superlamzu.radio.pong_receiver_queues import guard_padding, lock, unlock
 from superlamzu.targets.pong_zero import RECEIVER_CPURAD, RECEIVER_USB_RATE_SITES as SITES
 
 from .pong_receiver_delivery import BUFFER, BUSY, USB_DONE, USB_WAKE
+from . import pong_receiver_pacer as pacer
 
 RF_RATE = 0x23008633
 USB_DIVIDER, USB_RATE = 0x23003AAC, 0x23003AAD
@@ -14,9 +15,9 @@ SYNC = 0x0E0B3C9C
 SUSPEND, CONFIGURE_BUSY, COMPLETE, WATCHDOG = 0x0E0B1CF8, 0x0E0B2C8E, 0x0E0C2D58, 0x0E0C3D08
 CONFIGURE, UNBLOCKED, LINK_MESSAGE = 0x0E0B2CA8, 0x0E0B2CB8, 0x0E0C4132
 LINK_BLOCKED, QUEUE_PUT = 0x0E0B3C50, 0x0E0C610C
-_SOF_CONFIG, _TIMER_CONFIG = 0x0E0C36BC, 0x0E0C36F0
+_SOF_CONFIG, _TIMER_CONFIG = pacer.SOF_CONFIG, pacer.TIMER_CONFIG
 _SET_RATE, _APP_QUEUE = 0x0E0C3AE0, 0x23004C24
-_PACE_CYCLE, _PACE_IDLE, _RATE_WAKE = 0x23007521, 0x230074F2, 0x0E0C3B24
+_PACE_CYCLE, _PACE_IDLE, _RATE_WAKE = pacer.PACE_CYCLE, 0x230074F2, 0x0E0C3B24
 _PENDING_POP, _CONTROL_BUSY, _CLEAR_WORD = 0x23007520, 0x23006278, 0x0E0BCC20
 _HID_POOL, _REQUEST_COUNT, _REQUEST_STRIDE = 0x23019994, 10, 36
 _RATE_TABLE = 0x0E0C65A0
@@ -291,4 +292,4 @@ def install(builder):
     builder.patch(QUEUE_PUT, SITES[QUEUE_PUT],
                   absolute_jump(queue_put, ram(QUEUE_PUT), len(SITES[QUEUE_PUT])),
                   "PONG USB order explicit RF rate control")
-    return dict(configure=early, resume=resume, link_message=control)
+    return dict(configure=early, resume=resume, link_message=control, pacer=pacer.install(builder))

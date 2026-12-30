@@ -41,9 +41,12 @@ def install(builder, stock_mouse, paired_mouse):
                     native_reports=delivery_checks.verify_factory_reports(candidate, original))
 
     def verify_usb_rate(candidate, original):
-        from superlamzu.usb import pong_receiver_rate_checks
+        from superlamzu.usb import pong_receiver_pacer_checks, pong_receiver_rate_checks
 
-        return pong_receiver_rate_checks.verify(candidate, original)
+        checked = pong_receiver_rate_checks.verify(candidate, original)
+        checked["pacer"] = pong_receiver_pacer_checks.verify(
+            candidate, original, mouse_image or stock_mouse, stock_mouse)
+        return checked
 
     def verify_receiver_ota(candidate, _original):
         transport = pong_ota_receiver_checks.verify_receiver(candidate, bulk_entry=bulk_command, original=_original)

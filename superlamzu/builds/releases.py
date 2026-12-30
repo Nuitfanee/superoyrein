@@ -17,7 +17,7 @@ from superlamzu.targets.firmware_catalog import WORKSPACE, VERSIONS, ROLES
 from superlamzu.builds.hexfile import Image
 
 
-SUPER_VERSION = 'v0.4.1'
+SUPER_VERSION = 'v0.4.2'
 
 
 def super_version(model):
