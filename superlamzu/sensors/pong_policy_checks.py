@@ -316,8 +316,8 @@ def _verify_readonly(candidate, original, metadata, op, payload):
 def verify_version(candidate, original, *, metadata):
     """Replay the exported Mouse version and preserved native HID behavior."""
     return dict(**_verify_readonly(candidate, original, metadata, P.PRODUCT_VERSION,
-                                   bytes((0, P.PRODUCT_VERSION, *version_bytes()))),
-                version=list(version_bytes()))
+                                   bytes((0, P.PRODUCT_VERSION, *version_bytes('PONG_ZERO')))),
+                version=list(version_bytes('PONG_ZERO')))
 
 
 def verify_capabilities(candidate, original, *, metadata):

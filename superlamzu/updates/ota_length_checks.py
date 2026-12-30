@@ -15,7 +15,7 @@ def extended_app(data, base, length_address, capacity):
     return bytes(extended)
 
 
-def verify_bounds(report, pid, running, minimum, capacity):
+def verify_bounds(report, pid, running, minimum, capacity, *, universal=False):
     """Use native RF configuration ingress. No storage may be claimed here."""
     def command(action, body=b''):
         raw = report(wire.mouse_request(2, action, body))
@@ -25,10 +25,13 @@ def verify_bounds(report, pid, running, minimum, capacity):
         return reply
 
     status = command(wire.MOUSE_STATUS)
-    assert (status.result, status.span, status.info) == (0, running, wire.mouse_capabilities(capacity))
+    assert (status.result, status.span, status.info) == (
+        0, running, wire.mouse_capabilities(capacity, universal=universal))
     key = lambda n: struct.pack('<BII', 78, n, 0x12345678)
-    for length in (0, minimum - 16, running - 1, capacity + 16, 0xFFFFFFF0):
+    for length in (0, minimum - 1, running - 1, capacity + 16, 0xFFFFFFF0):
         assert command(wire.ARM, key(length) + bytes(32)).result == 2
+    if minimum > 16:
+        assert command(wire.ARM, key(minimum - 16) + bytes(32)).result == 2
     for length in (minimum, capacity):
         body = key(length) + bytes(32)
         accepted = command(wire.ARM, body)

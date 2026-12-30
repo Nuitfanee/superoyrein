@@ -31,15 +31,19 @@ PONG_FACTORY_FILES = {
 }
 
 
-def component(model, role):
+def component(model, role, *, version=None):
     """Resolve the physical part separately from its retail bundle."""
     if role not in ROLES.get(model, ()):
         raise ValueError(f'unsupported SUPER component: {model}/{role}')
     board = 'MAYA_X_V2' if role == 'receiver' else model
+    if version is not None:
+        if board != 'PONG_ZERO':
+            raise ValueError('explicit component baseline requires PONG_ZERO')
+        _identity(board, version)
     sensor = None
     if role == 'mouse':
         sensor = 'PAW3950' if model == 'PONG_ZERO' else 'PAW3955'
-    return dict(project='SUPER', board=board, role=role, version=VERSIONS[board],
+    return dict(project='SUPER', board=board, role=role, version=version or VERSIONS[board],
                 mcu='nRF54H20' if board in ('THORN_V2', 'PONG_ZERO') else 'nRF54LM20',
                 sensor=sensor)
 

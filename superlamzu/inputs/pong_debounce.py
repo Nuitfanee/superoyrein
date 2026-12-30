@@ -11,7 +11,7 @@ RELOAD_DB = 0x0E06A674
 SCHEDULE_SAVE = 0x0E070AEC
 
 
-def command_lines():
+def command_lines(*, profiles=PROFILES, reload_db=RELOAD_DB, schedule_save=SCHEDULE_SAVE):
     """Handle op1 in the native configuration worker's shared SLZ1 dispatcher."""
     fields = len(P.DB_NAMES)
     write_fields = [line for i in range(fields) for line in
@@ -24,15 +24,15 @@ def command_lines():
         "b db_profile", "db_get:", "cmp r3,#2", "bne.w bad",
         "db_profile:", "ldrb r1,[r4,#6]", "subs r1,#1", "cmp r1,#2", "bhi.w bad",
         "push {r5-r7,lr}", "mov r7,r0", f"movs r2,#{PROFILE_STRIDE}", "muls r2,r1",
-        f"ldr r5,={PROFILE_DB:#x}", "add r5,r2",
+        f"ldr r5,={profiles + 7:#x}", "add r5,r2",
         # The native reload only copies bytes. Publish it atomically against
         # optical callbacks without extending the mask into deferred saving.
         ".hword 0xf3ef,0x8610", "cpsid i", f"cmp r7,#{P.GET}", "beq db_reply",
-        *write_fields, f"ldr r0,={ACTIVE_PROFILE:#x}", "ldrb r0,[r0]", "cmp r0,r1",
-        "bne db_reply", *addr("r12", RELOAD_DB | 1), "blx r12",
+        *write_fields, f"ldr r0,={profiles + 4:#x}", "ldrb r0,[r0]", "cmp r0,r1",
+        "bne db_reply", *addr("r12", reload_db | 1), "blx r12",
         "db_reply:", *read_fields, ".hword 0xf386,0x8810",
         f"cmp r7,#{P.GET}", "beq db_done", "movs r0,#8", "movs r1,#0",
-        *addr("r12", SCHEDULE_SAVE | 1), "blx r12",
+        *addr("r12", schedule_save | 1), "blx r12",
         "db_done:", f"movs r0,#{1 + fields}", "strb r0,[r4,#3]",
         "pop.w {r5-r7,lr}", "pop {r0-r4,pc}",
     ]

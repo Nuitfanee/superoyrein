@@ -16,13 +16,13 @@ from zlib import crc32
 from superlamzu.updates import ota_protocol as wire
 from superlamzu.updates.device_flash import FeatureReports, save_bytes, save_state
 from superlamzu.updates.flash_protocol import FlashError, normalize
-from superlamzu.updates.ota_image import minimum_app, prepare_release_image, writable_app
-from superlamzu.config.product_version import version_bytes
-from superlamzu.targets import pong_zero
+from superlamzu.updates.ota_image import TransferImage, minimum_app, prepare_release_image, standard_slot, writable_app
+from superlamzu.targets import pong_zero, pong_zero_0400
+from superlamzu.targets.firmware_catalog import VERSIONS, WORKSPACE
 
 
 MODELS = ('PONG_ZERO',)
-VERIFIED_VERSIONS = (version_bytes(),)
+PONG_USB = 'connect both devices and install over USB'
 
 
 class OtaError(RuntimeError):
@@ -31,6 +31,28 @@ class OtaError(RuntimeError):
 
 class NoReply(OtaError):
     pass
+
+
+def _release_image(model, factory_version):
+    """Verify the local pair for the selected installation target."""
+    if factory_version in (None, VERSIONS[model]):
+        return prepare_release_image(model)
+    if factory_version != pong_zero_0400.FACTORY_VERSION:
+        raise OtaError('unsupported PONG ZERO factory baseline')
+    from superlamzu.builds import pong_zero_0400 as independent
+    from superlamzu.builds.hexfile import Image
+
+    pair = independent.verify(WORKSPACE)
+    artifact = next(row for row in pair['artifacts'] if row['role'] == 'mouse')
+    path = Path(pair['directory']) / artifact['hex']
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != artifact['hex_sha256']:
+        raise OtaError('PONG_ZERO mouse image changed during verification')
+    mouse = pong_zero_0400.MOUSE
+    data = standard_slot(model, mouse.BASE, mouse.BASE + mouse.SPAN, Image(path, contents=raw).mem)
+    if crc32(data) != pair['verification']['fast_ota_pair']['installed_crc32']:
+        raise OtaError('PONG target differs from the verified pair')
+    return TransferImage(model, mouse.BASE, data, artifact['hex_sha256'])
 
 
 def route(model):
@@ -129,6 +151,9 @@ class Endpoint:
                     if reply[0] == 0xA4 and request[2] == 2 and reply[1:] == request[1:]:
                         raise NoReply('receiver lost contact with its paired mouse (0xA4)')
                     if reply[0] in (0xA2, 0xA3) and reply[1:] == request[1:]:
+                        if request in (wire.receiver_request(wire.CAPABILITIES),
+                                       wire.mouse_request(self.route, wire.MOUSE_STATUS)):
+                            raise OtaError(f'paired OTA capability query rejected; {PONG_USB}')
                         raise OtaError('device rejected the OTA command; check the paired SUPER firmware')
                     if reply[0] in (0xA1, 0x02) and reply[3] <= len(reply) - 6:
                         result = decode(reply[6:6 + reply[3]])
@@ -194,6 +219,8 @@ class Endpoint:
             if previous is not None and (result.acked < previous.acked or result.resent < previous.resent):
                 return None
             if result.result:
+                if op == wire.CAPABILITIES and result.result == wire.RX_UNSUPPORTED:
+                    raise OtaError(f'receiver does not support paired OTA; {PONG_USB}')
                 raise OtaError(f'receiver refused OTA command {op}, status {result.result:#x}')
             return result
 
@@ -222,9 +249,6 @@ def _require_idle_queue(endpoint):
 
 def check_transfer(endpoint, image):
     _require_idle_queue(endpoint)
-    if (endpoint.version(0) not in VERIFIED_VERSIONS or endpoint.version(2) not in VERIFIED_VERSIONS
-            or version_bytes() not in VERIFIED_VERSIONS):
-        raise OtaError('unverified SUPER version combination; install over USB first')
     return _check_mouse(endpoint, image)
 
 
@@ -232,8 +256,9 @@ def _check_mouse(endpoint, image):
     status = endpoint.mouse(wire.MOUSE_STATUS)
     base, capacity = writable_app(image.model)
     minimum = minimum_app(image.model)
-    if status.info != wire.mouse_capabilities(capacity):
-        raise OtaError('mouse does not support paired OTA; install SUPER over USB first')
+    required = wire.mouse_capabilities(capacity, universal=True) & 0xF
+    if status.info & ~0xF != capacity or status.info & required != required:
+        raise OtaError(f'mouse does not support universal paired OTA; {PONG_USB}')
     if image.base != base or any(n % 16 or not minimum <= n <= capacity for n in (status.span, len(image.data))):
         raise OtaError('mouse APP outside the aligned writable range; install over USB first')
     return status
@@ -242,6 +267,11 @@ def _check_mouse(endpoint, image):
 def arm(endpoint, image, channel, *, running=None):
     body = _reservation(image, channel)
     tag = crc32(body)
+    if endpoint.route == 2:
+        current = _check_mouse(endpoint, image)
+        if running is not None and current != running:
+            raise OtaError('paired mouse APP changed before ARM')
+        running = current
     try:
         result = endpoint.mouse(wire.ARM, body, expected=tag)
     except NoReply:
@@ -275,6 +305,8 @@ def _verification(status, crc):
 
 def _rejection(message, status, crc):
     error = f'{message}, status {status.status:#x}'
+    if status.status == 5:
+        return error + ' (invalid APP boot vectors; check the target image)'
     kind = {4: 'CRC32', 8: 'SHA-256'}.get(status.status)
     if kind:
         error += (f' ({kind} mismatch; CRC32 {status.info:08X}, expected {crc:08X}; '
@@ -316,7 +348,7 @@ def stage(endpoint, image, initial, *, progress=None, stall=30, record=None):
         nonlocal status, deadline
         status_new = _active(new, status, count)
         if status_new.status:
-            if record is not None and status_new.status in (4, 8):
+            if record is not None and status_new.status in (4, 5, 8):
                 record('stage-rejected', verify=_verification(status_new, crc))
             raise OtaError(_rejection(f'mouse rejected frame {status_new.acked}', status_new, crc))
         if status_new.acked > status.acked:
@@ -414,8 +446,6 @@ def read_running(model, serial):
         endpoint = Endpoint(device, model, wireless=True)
         if endpoint.receiver(wire.STATUS).on:
             raise OtaError('receiver is still in bulk mode')
-        if endpoint.version(2) != version_bytes():
-            raise OtaError('unexpected SUPER version after installation')
         return endpoint.mouse(wire.RUNNING_CRC)
 
 
@@ -516,6 +546,10 @@ def main(argv=None):
                               ('update', 'install the checked mouse release')):
         command = sub.add_parser(name, help=description)
         command.add_argument('--model', choices=MODELS, required=True)
+        if name in ('plan', 'update'):
+            command.add_argument('--factory-version',
+                                 choices=(VERSIONS['PONG_ZERO'], pong_zero_0400.FACTORY_VERSION),
+                                 help='select the factory baseline of the local build (default: 00.00.04.11)')
         if name != 'plan':
             command.add_argument('--receiver-serial', required=True)
         if name == 'update':
@@ -544,9 +578,11 @@ def main(argv=None):
                     report['mouse'] = asdict(endpoint.mouse(wire.MOUSE_STATUS))
                 print(json.dumps(report, indent=2))
         else:
-            image = prepare_release_image(args.model)
+            image = _release_image(args.model, args.factory_version)
             if args.command == 'plan':
-                print(json.dumps(image.description(), indent=2))
+                report = image.description()
+                report['target_factory'] = args.factory_version or VERSIONS[image.model]
+                print(json.dumps(report, indent=2))
             else:
                 update(args, image)
         return 0

@@ -17,7 +17,13 @@ from superlamzu.targets.firmware_catalog import WORKSPACE, VERSIONS, ROLES
 from superlamzu.builds.hexfile import Image
 
 
-SUPER_VERSION = 'v0.4.0'
+SUPER_VERSION = 'v0.4.1'
+
+
+def super_version(model):
+    """Product version for both PONG ZERO roles and factory baselines."""
+    get_spec('PONG_ZERO' if model is None else model)
+    return SUPER_VERSION
 
 # First-wave receivers indexed button state past the three allocated RF rings.
 WITHDRAWN_RECEIVER_HEX = frozenset((

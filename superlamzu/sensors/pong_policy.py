@@ -225,7 +225,7 @@ def install(b, *, sensor_policy=True, product_version=False, capabilities=False,
 
         handlers.append(pong_ota.handler(ota_query, ota_update))
     if product_version:
-        handlers.append((P.PRODUCT_VERSION, "version", _readonly_command("version", reply_lines())))
+        handlers.append((P.PRODUCT_VERSION, "version", _readonly_command("version", reply_lines('PONG_ZERO'))))
     if capabilities:
         payload = _caps_payload(fps=fps, debounce=debounce, smoothing=smoothing, motion_path=motion_path,
                                 lock_timing=lock_timing is not None,
@@ -272,7 +272,7 @@ def install(b, *, sensor_policy=True, product_version=False, capabilities=False,
         b.slz1["debounce"] = dict(operation=P.DEBOUNCE, profiles=P.PROFILE_COUNT, persistence="native",
                                   ingress=b.slz1["ingress"], command=b.slz1["command"])
     if product_version:
-        b.slz1["product_version"] = dict(operation=P.PRODUCT_VERSION, version=list(version_bytes()))
+        b.slz1["product_version"] = dict(operation=P.PRODUCT_VERSION, version=list(version_bytes('PONG_ZERO')))
     if capabilities:
         b.slz1["capabilities"] = dict(operation=P.CAPS, **P.decode_capabilities(payload))
     if saved is not None:

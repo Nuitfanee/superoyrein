@@ -10,6 +10,9 @@ READY, PENDING, COPYING = 0x13572468, 0xA5A55A5A, 0x5AA55AA5
 H_PREFIX = 0x48000
 P_PRIMARY, P_SPAN = 0x0E067000, H_SPAN
 P_SECONDARY, P_STATE = 0x0E106000, H_STATE
+P_MINIMUM, P_CAPACITY = 16, 0x2F000  # one MRAM line through the owned APP window
+# nRF54H20 CPURAD local SRAM (192 KiB). Initial MSP may equal the exclusive end.
+P_RAM = (0x23000000, 0x23030000)
 P_NATIVE_DRIVER, P_NATIVE_DEVICE = 0x0E081BD0, 0x0E0854D0
 P_RESET = 0x0E06E86C
 
@@ -65,10 +68,7 @@ def state_address(model):
 
 def pong_geometry():
     """PONG H20 slot addresses and writable APP prefix."""
-    from superlamzu.targets.pong_zero import MOUSE
-
-    prefix = MOUSE.app_extension[1] - MOUSE.BASE
-    return H20Storage(MOUSE.BASE, P_SECONDARY, P_SPAN, P_STATE, prefix)
+    return H20Storage(P_PRIMARY, P_SECONDARY, P_SPAN, P_STATE, P_CAPACITY)
 
 
 def _guard(builder, address, length, expected):
@@ -86,7 +86,9 @@ def _thread_and_size(span):
 
 
 def minimum_length(builder):
-    """An update must include this model's complete factory APP and vectors."""
+    """The universal installer needs one aligned line containing MSP and Reset."""
+    if getattr(getattr(builder, 'target', None), 'model', None) == 'PONG_ZERO':
+        return P_MINIMUM
     return (builder.image.end - builder.image.base + 15) & ~15
 
 
@@ -230,7 +232,7 @@ def install_pong_storage(b, query):
 def _h20_direct(b, slots, *, write, restart):
     """The worker writes the APP in place; B4 publishes only the copy request."""
     slots.validate()
-    if b.image.base != slots.primary or not 0 < minimum_length(b) <= slots.prefix:
+    if b.image.base != slots.primary or not 0 < b.image.end - b.image.base <= slots.prefix:
         raise ValueError('factory APP does not fit the H20 installation window')
     prepare = b.code('ota_native_ready', [
         'push {r4,lr}', *_thread_and_size(slots.span), *_direct_ready(slots.state),

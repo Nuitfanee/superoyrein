@@ -16,6 +16,7 @@ OP, VERSION, MARKER = 24, 2, 0x5A
 MOUSE_STATUS, RUNNING_CRC, ARM, ENTER = range(4)
 MOUSE_CAP_PAIRED_ARM = 1
 MOUSE_CAP_VARIABLE_LENGTH = 2
+MOUSE_CAP_UNIVERSAL = 4
 RX_CAP_INDEXED, RX_CAP_VARIABLE_LENGTH = 1, 2
 RX_CAPS = RX_CAP_INDEXED | RX_CAP_VARIABLE_LENGTH
 RX_REPLY_BYTES, MOUSE_REPLY_BYTES = 21, 16
@@ -23,11 +24,12 @@ RADIO_BODY = {BK_BEGIN: 8, BK_DATA: 3 + CHUNK, BK_VERIFY: 0, BK_INSTALL: 4, BK_P
 INDEXED_FRAMES = (BK_BEGIN, BK_DATA, BK_VERIFY)
 
 
-def mouse_capabilities(capacity):
+def mouse_capabilities(capacity, *, universal=False):
     """GET 0 packs flags into the low bits of the aligned writable byte count."""
     if not 0 < capacity < 1 << 24 or capacity % 16:
         raise ValueError('invalid OTA capacity')
-    return capacity | MOUSE_CAP_PAIRED_ARM | MOUSE_CAP_VARIABLE_LENGTH
+    return (capacity | MOUSE_CAP_PAIRED_ARM | MOUSE_CAP_VARIABLE_LENGTH
+            | (MOUSE_CAP_UNIVERSAL if universal else 0))
 
 
 def validate_channel(channel):

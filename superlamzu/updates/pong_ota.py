@@ -19,7 +19,7 @@ def install_query(builder):
     length = builder.alloc("ota_image_len", bytes(4), alignment=4)
     return dict(operation=wire.OP, base=MOUSE.BASE, limit=limit,
                 length_address=length, pid=MOUSE_APP_PID,
-                capabilities=wire.mouse_capabilities(limit))
+                capabilities=wire.mouse_capabilities(limit, universal=True))
 
 
 def install_update(builder, query, *, session, owner_offset=None):

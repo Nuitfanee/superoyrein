@@ -4,7 +4,13 @@
 typedef uint32_t u32;
 typedef uint8_t u8;
 typedef struct {
-    u32 primary, stage, span, sp, reset, pid, radio, timer, grtc;
+    u32 primary, stage, span;
+#ifdef PONG_ZERO
+    u32 ram_base, ram_end;
+#else
+    u32 sp, reset;
+#endif
+    u32 pid, radio, timer, grtc;
     u32 link, transport, wired;
     u32 radio_irq, timer_irq;
     u32 (*prepare)(u32);
@@ -23,7 +29,7 @@ enum { DATA=0xB0, ACK=0xB1, VERIFY=0xB3, INSTALL=0xB4, PING=0xB5, BEGIN=0xB6 };
 enum { OK, BAD_STATE, BOUNDS, STORAGE, CRC_ERROR, VECTORS, CONFIRM, DENIED, SHA_ERROR };
 enum { STRIDE=48, START_US=60000, ABORT_US=15000000, ARM_US=120000000 };
 enum { FINAL_ACK_US=100000 };
-enum { MOUSE_CAP_PAIRED_ARM=1u<<0, MOUSE_CAP_VARIABLE_LENGTH=1u<<1 };
+enum { MOUSE_CAP_PAIRED_ARM=1u<<0, MOUSE_CAP_VARIABLE_LENGTH=1u<<1, MOUSE_CAP_UNIVERSAL=1u<<2 };
 /* MODE, whitening, timing, power, TIFS, packet format, address and CRC. */
 static const uint16_t radio_config[] = {
     0x500, 0x540, 0x704, 0x710, 0x714, 0xe20, 0xe28, 0xe2c, 0xe30,
@@ -56,6 +62,17 @@ static void copy(u8 *p,const u8 *q,u32 n) { for (u32 i=0;i<n;i++) p[i]=q[i]; }
 static int valid_length(const Config *c,u32 n) {
     return !(n&15) && n>=c->minimum && n<=c->capacity;
 }
+
+#ifdef PONG_ZERO
+static int valid_vectors(const Config *c,u32 n) {
+    /* The stack grows down. Reset is a Thumb entry in the installed primary
+       APP, after its two initial words, never in the staging slot or its tail. */
+    const u32 sp=REG(c->stage), reset=REG(c->stage+4);
+    const u32 start=reset & ~1u;
+    return !(sp&7) && sp>c->ram_base && sp<=c->ram_end && (reset&1) &&
+        start>=c->primary+8 && start-c->primary<n;
+}
+#endif
 
 /* The nibble table keeps the APP check short enough for the watchdog. */
 static u32 crc32(const u8 *p,u32 n) {
@@ -121,8 +138,12 @@ u32 ota_command(const Config *c,Session **owner,u8 *p) {
         p[5]!=(action<2?0x96:0x16) ||
         (action<2 ? size!=4 : size!=(action==2?45:17)) || p[size+5]!=0x5a)
         return 0;
-    if (action==0) info=c->capacity|MOUSE_CAP_PAIRED_ARM|MOUSE_CAP_VARIABLE_LENGTH;
-    else if (action==1) info=crc32((const u8 *)c->primary,span);
+    if (action==0) {
+        info=c->capacity|MOUSE_CAP_PAIRED_ARM|MOUSE_CAP_VARIABLE_LENGTH;
+#ifdef PONG_ZERO
+        info|=MOUSE_CAP_UNIVERSAL;
+#endif
+    } else if (action==1) info=crc32((const u8 *)c->primary,span);
     if (action>=2) {
         Session *s=*owner;
         const u32 channel=p[9], n=get32(p+10), crc=get32(p+14);
@@ -198,7 +219,11 @@ u32 ota_frame(const Config *c,Session *s,const u8 *b) {
             st=BAD_STATE; break;
         }
         s->verified=0;
+#ifdef PONG_ZERO
+        if (!valid_vectors(c,target)) { st=VECTORS; break; }
+#else
         if (REG(c->stage)!=c->sp || REG(c->stage+4)!=c->reset) { st=VECTORS; break; }
+#endif
         info=crc32((const u8 *)c->stage,target);
         if (info!=s->crc) { st=CRC_ERROR; break; }
         if (!equal((u8 *)c->hash((const void *)c->stage,target,s->workspace),s->digest,32)) {

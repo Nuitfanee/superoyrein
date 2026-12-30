@@ -92,7 +92,7 @@ def _receiver(h20):
     }
 
 
-def _pong(role):
+def _pong(role, version):
     if role == 'mouse':
         return {
             'session': Feature('FPS 与 OTA 本机会话', '按需分配', '本机堆可用', '原厂参数',
@@ -106,7 +106,7 @@ def _pong(role):
             'ota': Feature('变长 APP 查询与 H20 配套快传', '待命', '配套确认且鼠标交还无线资源',
                            '普通无线', 'updates/pong_ota', 'updates/pong_ota_install_checks'),
         }
-    return {
+    features = {
         'link': Feature('Q5 设置转发与全局 320 MHz', '原厂报告', '活动配套链路',
                         '原厂报告', 'radio/pong_receiver_relay', 'radio/pong_receiver_q5_checks'),
         'channels': Feature('五频表与本机自动保存', '原厂', '五频合法且可保存', '原厂五槽',
@@ -114,11 +114,15 @@ def _pong(role):
         'ota': Feature('本机编号队列与 H20 配套快传', '待命', '配套就绪且无线独占',
                        '普通无线', 'updates/pong_ota_receiver', 'updates/pong_ota_install_checks'),
     }
+    if version == '00.00.04.11':
+        features['usb'] = Feature('USB 恢复后同步无线回报率', '原生 EP81', '恢复且无线已建链',
+                                  '原生档位和交付', 'usb/pong_receiver_rate', 'usb/pong_receiver_rate_checks')
+    return features
 
 
 def declarations(identity):
     if identity['board'] == 'PONG_ZERO':
-        return _pong(identity['role'])
+        return _pong(identity['role'], identity['version'])
     h20 = identity['mcu'] == 'nRF54H20'
     if identity['role'] == 'receiver_cpuapp':
         return {'stock': Feature('CPUAPP 原厂沿用', '原厂', '完整原像', '原厂',

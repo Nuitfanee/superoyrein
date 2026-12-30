@@ -7,7 +7,6 @@ from tempfile import TemporaryDirectory
 from superlamzu.builds.common import Builder as SparseBuilder, assemble
 from superlamzu.builds.hexfile import Image
 from superlamzu.builds import releases
-from superlamzu.builds.releases import SUPER_VERSION
 from superlamzu.targets.firmware_catalog import FACTORY_ROOT, VERSIONS, component
 from superlamzu.targets.pong_zero import (
     FACTORY_DATA_RANGES, IMAGES, MRAM_BASE, MRAM_BYTES, PATCH_SITES, image_for_role,
@@ -24,11 +23,20 @@ RETAINED_CPUAPP = dict(disposition="retain_factory", image_included=False,
 
 
 class Builder(SparseBuilder):
+    images = IMAGES
+    factory_data_ranges = FACTORY_DATA_RANGES
+
     def __init__(self, role, source=None):
-        target = image_for_role(role)
+        try:
+            target = self.images[role]
+        except KeyError:
+            raise ValueError(f"unsupported PONG_ZERO image role: {role}") from None
         if sha256(target.stock.read_bytes()).hexdigest() != target.sha256:
             raise ValueError(f"PONG_ZERO original HEX SHA-256 mismatch: {role}")
         super().__init__(target.stock if source is None else source, target=target)
+
+    def patch_sites(self):
+        return PATCH_SITES[self.target.role]
 
     def add_pool(self, start, end):
         raise ValueError("PONG_ZERO code allocation requires a registered APP tail")
@@ -59,7 +67,7 @@ class Builder(SparseBuilder):
         self.add_extension(*owned)
 
     def _check_factory_data(self, start, end):
-        if any(start < high and low < end for low, high in FACTORY_DATA_RANGES[self.target.role]):
+        if any(start < high and low < end for low, high in self.factory_data_ranges[self.target.role]):
             raise ValueError("PONG_ZERO MRAM allocation overlaps factory data")
 
     def check_mram_record(self, offset, size):
@@ -73,7 +81,7 @@ class Builder(SparseBuilder):
             raise ValueError("PONG_ZERO MRAM write overlaps the APP")
 
     def patch(self, address, original, data, label):
-        expected = PATCH_SITES[self.target.role].get(address)
+        expected = self.patch_sites().get(address)
         if not self.extension_range or expected is None or original != expected:
             raise ValueError(f"PONG_ZERO patch site has not been registered: {address:#x}")
         data = bytes(data)
@@ -86,7 +94,7 @@ class Builder(SparseBuilder):
 
     def branch(self, runtime_entry, target, reason):
         site = self.target.flash_source(runtime_entry)
-        original = PATCH_SITES[self.target.role].get(site)
+        original = self.patch_sites().get(site)
         self.patch(site, original, assemble(f"b.w #{target:#x}", runtime_entry), reason)
 
     def _emit_allocation(self, address, data, name):
@@ -97,7 +105,7 @@ class Builder(SparseBuilder):
     def image_layout(self):
         if self.extension_range != self.target.app_extension and self.extension_range is not None:
             raise ValueError("PONG_ZERO APP extension does not match the registered role range")
-        allowed = {a for site, data in PATCH_SITES[self.target.role].items()
+        allowed = {a for site, data in self.patch_sites().items()
                    for a in range(site, site + len(data))}
         if self.changes and (not self.extension_range or any(
                 a < self.image.end and a not in allowed for a in self.changes)):
@@ -112,7 +120,7 @@ class Builder(SparseBuilder):
         if destination.is_file() and any(
                 original.is_file() and destination.samefile(original)
                 for original in (self.source, *factory.rglob("*"),
-                                 *(target.stock for target in IMAGES.values()))):
+                                 *(target.stock for target in self.images.values()))):
             raise ValueError("refusing to overwrite original firmware")
         return super().write(destination)
 
@@ -209,12 +217,12 @@ def candidate_dir(workspace, selection):
 
 def describe_candidate(workspace, selection):
     return dict(target=MODEL, model=MODEL, variant=VARIANT, artifact_kind=CANDIDATE_KIND,
-                super_version=SUPER_VERSION, roles=list(_candidate_roles(selection)),
+                super_version=releases.super_version(MODEL), roles=list(_candidate_roles(selection)),
                 directory=str(candidate_dir(workspace, selection)))
 
 
 def _candidate_name(role):
-    return f"{MODEL}_{role.upper()}_SUPER_{SUPER_VERSION}.hex"
+    return f"{MODEL}_{role.upper()}_SUPER_{releases.super_version(MODEL)}.hex"
 
 
 def _require_candidate_bounds(selection):
@@ -258,7 +266,7 @@ def _regular_bytes(path):
     return path.read_bytes()
 
 
-def _role_artifacts(directory, names, *, hashes=None):
+def _role_artifacts(directory, names, *, hashes=None, build_role=_build_candidate_role, identity=None):
     artifacts = []
     paired_mouse = None
     for role, name in names:
@@ -267,7 +275,7 @@ def _role_artifacts(directory, names, *, hashes=None):
             contents = _regular_bytes(path)
             if sha256(contents).hexdigest() != hashes.get(name):
                 raise ValueError(f"PONG_ZERO candidate HEX SHA-256 mismatch: {role}")
-        builder, features, checks = _build_candidate_role(role, paired_mouse=paired_mouse)
+        builder, features, checks = build_role(role, paired_mouse=paired_mouse)
         if hashes is None:
             contents = builder.write(path).read_bytes()
         image = Image(path, contents=contents)
@@ -282,7 +290,9 @@ def _role_artifacts(directory, names, *, hashes=None):
                               entry=builder.image.entry, base=artifact["base"], span=artifact["span"],
                               image_layout=artifact["image_layout"], allocations=artifact["allocations"],
                               symbols=artifact["symbols"], edits=artifact["edits"],
-                              implementation=dict(schema=1, identity=component(MODEL, role), features=features),
+                              implementation=dict(schema=1,
+                                                  identity=component(MODEL, role) if identity is None else identity(role),
+                                                  features=features),
                               verification=dict(result="PASS", features=verification)))
     return artifacts
 
@@ -300,7 +310,7 @@ def _candidate_manifest(directory, selection, *, emit):
         hashes = {row["hex"]: row.get("hex_sha256") for row in rows}
     artifacts = _role_artifacts(directory, names, hashes=hashes)
     manifest = dict(schema=1, model=MODEL, variant=VARIANT, artifact_kind=CANDIDATE_KIND,
-                    super_version=SUPER_VERSION, factory_version=VERSIONS[MODEL],
+                    super_version=releases.super_version(MODEL), factory_version=VERSIONS[MODEL],
                     roles=list(roles), artifacts=artifacts)
     if "receiver_cpurad" in roles:
         manifest["receiver_cpuapp"] = dict(RETAINED_CPUAPP)

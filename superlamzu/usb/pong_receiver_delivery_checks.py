@@ -12,7 +12,7 @@ from superlamzu.inputs.button_resync_checks import _atomics
 from superlamzu.platforms.emulation import Arm
 from superlamzu.radio import pong_receiver_native as native
 from superlamzu.radio import pong_receiver_staging_checks as rf
-from superlamzu.targets.pong_zero import RECEIVER_STAGING_SITES
+from superlamzu.targets.pong_zero import RECEIVER_STAGING_SITES, RECEIVER_USB_RATE_SITES
 
 from . import pong_receiver_delivery as d
 
@@ -465,17 +465,22 @@ def verify_factory_reports(candidate, original):
     sites = d.PATCH_SITES | {
         native.RX_EGU_DECODE_CB: RECEIVER_STAGING_SITES[native.RX_EGU_DECODE_CB],
     }
+    native.guard(original, sites, "factory report")
+    unchanged = {site: raw for site, raw in sites.items() if site not in RECEIVER_USB_RATE_SITES}
+    native.guard(candidate, unchanged, "factory report")
     for image in (original, candidate):
-        native.guard(image, sites, "factory report")
         rf._pending(image)
         rf._wire_irq(image)
         rf._full(image, patched=False)
         rf._remote_wake(image, patched=False)
-        _late_refusal(image, patched=False)
-        assert _resume(image, patched=False) == 0
+    _late_refusal(original, patched=False)
+    assert _resume(original, patched=False) == 0
+    # The managed USB handoff owns the candidate's suspend, resume and
+    # completion behavior, including its resume wake, under R-USB-RATE.
+    for image in (original, candidate):
         for rate in (64, 128):
             assert _backlog(image, patched=False, rate=rate) == 2
-    return dict(result="PASS", unchanged_sites=len(sites), native_rf_pid=True, native_remote_wake=True,
+    return dict(result="PASS", unchanged_sites=len(unchanged), native_rf_pid=True, native_remote_wake=True,
                 native_late_refusal=True, rates_hz=[4000, 8000], separate_tail_reports=2)
 
 

@@ -1,10 +1,13 @@
 """PONG PAW3950 recipe selection in the shared SLZ1 envelope."""
+from dataclasses import dataclass
+
 from superlamzu.builds.common import assemble
 from superlamzu.config import protocol as P
 from superlamzu.platforms.thumb import call, tail
 from superlamzu.targets.pong_zero import (
     MOUSE, MOUSE_LANDING_STANDBY_WRITE, MOUSE_POLICY_STATE, MOUSE_POLICY_STATE_BYTES, MOUSE_QUEUE2,
     MOUSE_QUEUE_STRIDE, MOUSE_RADIO_SHIFT, MOUSE_RECIPE_LANDING_SNAPSHOT, MOUSE_RECIPE_SITES, MOUSE_SESSION_POINTER,
+    NativeImage,
 )
 
 from .pong_sensor_state import LOAD_PRIMASK, RIPPLE_CHOICE, SAVE_PRIMASK
@@ -23,6 +26,30 @@ LANDING_MASK, HIGH_DPI_MASK, DEADZONE_MASK = 0x07, 0x38, 0xC0
 # PAW3950 uses 0x004F for both axes, except m4v2/m5 use 0x0095.
 DOWNSHIFT_FIELDS = ((5, 0x44), (0, 0x4F), (0, 0x4E), (0, 0x52), (0, 0x51))
 DOWNSHIFT_OVERRIDE = (0x45, 0x57, 0x02, 0x57, 0x02)
+
+
+@dataclass(frozen=True)
+class NativeRecipeLayout:
+    target: NativeImage
+    state: int
+    state_bytes: int
+    queue: int
+    record_header: int
+    records: int
+    limit: int
+    session_pointer: int
+    snapshot: int
+    ripple: int
+    standby_site: int
+    standby_original: bytes
+
+
+NATIVE_RECIPE_LAYOUT = NativeRecipeLayout(
+    MOUSE, MOUSE_POLICY_STATE, MOUSE_POLICY_STATE_BYTES, MOUSE_QUEUE2, 4, 9,
+    min(MOUSE_RADIO_SHIFT, MOUSE_QUEUE2 + MOUSE_QUEUE_STRIDE),
+    MOUSE_SESSION_POINTER, LANDING_SNAPSHOT, RIPPLE_CHOICE, MOUSE_LANDING_STANDBY_WRITE,
+    MOUSE_RECIPE_SITES[MOUSE_LANDING_STANDBY_WRITE],
+)
 
 
 def valid_effect_lines(value="r1", temp="r3", bad="bad"):
@@ -47,7 +74,7 @@ def _rows(fields, values):
                  for x in (bank, register, 0, value))
 
 
-def _snapshot(b, restore):
+def _snapshot(b, restore, layout):
     # Read only the bytes which the just-completed native event overwrote.
     # The unmodified snapshot bytes still own the underlying stock values.
     reads = []
@@ -55,37 +82,37 @@ def _snapshot(b, restore):
         same_page = [f"tst r4,#{SNAP_78}", f"bne selected{index}"] if index == 3 else []
         reads += [
             f"tst r4,#{1 << index}", f"beq skip{index}", *same_page, f"movs r1,#{bank}", "movs r0,#127",
-            *call(MOUSE.WR, target=MOUSE), "cmp r0,#0", "beq.w failed",
+            *call(layout.target.WR, target=layout.target), "cmp r0,#0", "beq.w failed",
             f"selected{index}:", f"movs r0,#{register}", "mov r1,sp",
-            *call(MOUSE.RD, target=MOUSE), "cmp r0,#0", "beq failed", "ldrb r0,[sp]",
+            *call(layout.target.RD, target=layout.target), "cmp r0,#0", "beq failed", "ldrb r0,[sp]",
             f"strb r0,[r5,#{index}]", f"skip{index}:",
         ]
     return b.code("pong_recipe_capture_landing", [
-        "push {r4-r6,lr}", "sub sp,#8", "mov r4,r0", f"ldr r5,={LANDING_SNAPSHOT:#x}",
+        "push {r4-r6,lr}", "sub sp,#8", "mov r4,r0", f"ldr r5,={layout.snapshot:#x}",
         *reads, "movs r4,#1", "b restore", "failed:", "movs r4,#0", "restore:",
-        *call(restore, target=MOUSE), "cmp r0,#1", "ite eq", "moveq r0,r4", "movne r0,#2",
+        *call(restore, target=layout.target), "cmp r0,#1", "ite eq", "moveq r0,r4", "movne r0,#2",
         "add sp,#8", "pop {r4-r6,pc}", ".ltorg",
     ])
 
 
-def _standby_snapshot_marker(b):
+def _standby_snapshot_marker(b, layout):
     # Native shallow standby rewrites 00:78/79 outside the worker. Record
     # that only while a landing override owns them; leave the native WR intact.
     entry = b.code("pong_recipe_landing_standby", [
-        f"ldr r2,={MOUSE_POLICY_STATE:#x}", f"ldrb r3,[r2,#{DIRTY}]",
+        f"ldr r2,={layout.state:#x}", f"ldrb r3,[r2,#{DIRTY}]",
         f"tst r3,#{LANDING_DIRTY}", "beq native", f"ldrb r3,[r2,#{SNAPSHOT_DIRTY}]",
         f"orr r3,r3,#{SNAP_REST}", f"strb r3,[r2,#{SNAPSHOT_DIRTY}]",
-        "native:", *tail(MOUSE.WR, target=MOUSE), ".ltorg",
+        "native:", *tail(layout.target.WR, target=layout.target), ".ltorg",
     ])
-    site = MOUSE_LANDING_STANDBY_WRITE
-    b.patch(site, MOUSE_RECIPE_SITES[site], assemble(f"bl #{entry:#x}", site),
+    site = layout.standby_site
+    b.patch(site, layout.standby_original, assemble(f"bl #{entry:#x}", site),
             "preserve the opt-in landing stock snapshot across native shallow standby")
     return entry
 
 
-def changed_lines(generation):
+def changed_lines(generation, *, session_pointer=MOUSE_SESSION_POINTER):
     """Advance the shared intent generation inside the policy writer's IRQ mask."""
-    if generation != MOUSE_SESSION_POINTER + 3 or generation & 3:
+    if generation != session_pointer + 3 or generation & 3:
         raise ValueError("PONG recipe generation must use its aligned queue-tail word")
     return [f"ldr r0,={generation:#x}", "ldr r1,[r0]", "adds r1,#1", "str r1,[r0]"]
 
@@ -127,7 +154,7 @@ def _command(b, generation, enqueue):
     ])
 
 
-def _native_command(b, generation, enqueue):
+def _native_command(b, generation, enqueue, layout):
     return b.code("pong_sensor_recipe_command", [
         "push {r4,lr}", "mov r4,r0", "ldrb r0,[r4,#6]", "cmp r0,#0", "bne.w bad",
         "ldrb r0,[r4,#5]", f"cmp r0,#{P.GET}", "beq get", f"cmp r0,#{P.SET}", "bne.w bad",
@@ -135,11 +162,12 @@ def _native_command(b, generation, enqueue):
         f"cmp r0,#{P.SENSOR_RECIPE_VERSION}", "bne.w bad",
         "ldrb r0,[r4,#9]", *valid_effect_lines(value="r0", temp="r1"),
         "ldrb r3,[r4,#10]", "cmp r3,#1", "bhi.w bad",
-        f"ldr r2,={MOUSE_POLICY_STATE:#x}", SAVE_PRIMASK, "cpsid i", f"strb r3,[r2,#{CONTROL}]",
+        f"ldr r2,={layout.state:#x}", SAVE_PRIMASK, "cpsid i", f"strb r3,[r2,#{CONTROL}]",
         f"strb r0,[r2,#{EFFECT}]", *pending_lines(),
-        *changed_lines(generation), LOAD_PRIMASK, *call(enqueue, target=MOUSE), "b reply",
+        *changed_lines(generation, session_pointer=layout.session_pointer),
+        LOAD_PRIMASK, *call(enqueue, target=layout.target), "b reply",
         "get:", "ldrb r0,[r4,#3]", "cmp r0,#2", "bne bad",
-        "reply:", f"ldr r2,={MOUSE_POLICY_STATE:#x}", SAVE_PRIMASK, "cpsid i",
+        "reply:", f"ldr r2,={layout.state:#x}", SAVE_PRIMASK, "cpsid i",
         f"ldrb r1,[r2,#{EFFECT}]", "strb r1,[r4,#10]",
         f"ldrb r1,[r2,#{CONTROL}]", "strb r1,[r4,#11]", f"ldrb r1,[r2,#{STATUS}]",
         "strb r1,[r4,#12]", "movs r0,#0", f"cmp r1,#{VERIFIED}", "it eq", f"ldrbeq r0,[r2,#{MODE}]",
@@ -151,7 +179,7 @@ def _native_command(b, generation, enqueue):
     ])
 
 
-def _native_finish(b, generation, transaction, restore):
+def _native_finish(b, generation, transaction, restore, layout):
     landing = b.alloc("pong_recipe_landing_rows", b"".join(_rows(LANDING_FIELDS, values)
                                                            for values in LANDING_VALUES), alignment=4)
     high_dpi = b.alloc("pong_recipe_high_dpi_values", bytes(HIGH_DPI_VALUES), alignment=4)
@@ -160,14 +188,14 @@ def _native_finish(b, generation, transaction, restore):
         for label, values in (("low", (0x05, 0x4F, 0, 0x4F, 0)),
                               ("high", (0x05, 0x95, 0, 0x95, 0)), ("suppress", DOWNSHIFT_OVERRIDE))
     )
-    capture = _snapshot(b, restore)
+    capture = _snapshot(b, restore, layout)
     landing_restore = [
         line for i, (bank, register) in enumerate(LANDING_FIELDS)
         for line in (f"ldrb r1,[r0,#{i}]", f"movw r2,#{bank | register << 8}", "orr r2,r2,r1,lsl #24",
                      "str r2,[r11],#4")
     ]
     return b.code("pong_recipe_finish", [
-        "push {r4-r11,lr}", "sub sp,#52", f"ldr r4,={MOUSE_POLICY_STATE:#x}", "mov r5,r0", "mov r11,r1",
+        "push {r4-r11,lr}", "sub sp,#52", f"ldr r4,={layout.state:#x}", "mov r5,r0", "mov r11,r1",
         SAVE_PRIMASK, "cpsid i", f"ldrb r6,[r4,#{EFFECT}]", f"ldrb r0,[r4,#{CONTROL}]", "orr r6,r6,r0,lsl #8",
         f"ldrb r8,[r4,#{DIRTY}]", "movs r9,#0", f"ldrb r10,[r4,#{SNAPSHOT_DIRTY}]",
         # A new native recipe overwrote deadzone and downshift. Refresh just the
@@ -186,17 +214,18 @@ def _native_finish(b, generation, transaction, restore):
         "apply:", f"ldr r7,={generation:#x}", "ldr r7,[r7]",
         f"tst r8,#{LANDING_DIRTY}", "bne save_capture", f"tst r6,#{LANDING_MASK}", "it ne",
         f"movne r10,#{SNAP_ALL}", "save_capture:", f"strb r10,[r4,#{SNAPSHOT_DIRTY}]", LOAD_PRIMASK,
-        "cmp r10,#0", "beq prepare", "mov r0,r10", *call(capture, target=MOUSE), "cmp r0,#1", "bne.w publish",
+        "cmp r10,#0", "beq prepare", "mov r0,r10", *call(capture, target=layout.target),
+        "cmp r0,#1", "bne.w publish",
         "movs r10,#0", f"strb r10,[r4,#{SNAPSHOT_DIRTY}]",
         "prepare:", "mov r11,sp", f"ands r0,r6,#{LANDING_MASK}", "beq restore_landing",
         f"orr r9,r9,#{LANDING_DIRTY}", "subs r0,#2", f"ldr r1,={landing:#x}", "add r0,r1,r0,lsl #4",
         "movs r1,#4", "b copy_landing", "restore_landing:", f"tst r8,#{LANDING_DIRTY}", "beq ripple",
-        f"ldr r0,={LANDING_SNAPSHOT:#x}", *landing_restore, "b ripple",
+        f"ldr r0,={layout.snapshot:#x}", *landing_restore, "b ripple",
         "copy_landing:", "ldr r2,[r0],#4", "str r2,[r11],#4", "subs r1,#1", "bne copy_landing",
         "ripple:", "ubfx r0,r6,#3,#3", "cbz r0,stock_ripple",
         f"orr r9,r9,#{HIGH_DPI_DIRTY}", f"ldr r1,={high_dpi:#x}", "subs r0,#1", "ldrb r1,[r1,r0]",
         "b ripple_row", "stock_ripple:", f"tst r8,#{HIGH_DPI_DIRTY}", "beq deadzone",
-        f"ldr r1,={RIPPLE_CHOICE:#x}", "ldrb r1,[r1]", "cmp r1,#0", "ite eq", "moveq r1,#128",
+        f"ldr r1,={layout.ripple:#x}", "ldrb r1,[r1]", "cmp r1,#0", "ite eq", "moveq r1,#128",
         "movne r1,#130", "ripple_row:", f"movw r2,#{RIPPLE_FIELD[0] | RIPPLE_FIELD[1] << 8}",
         "orr r2,r2,r1,lsl #24", "str r2,[r11],#4",
         "deadzone:", "lsrs r0,r6,#6", "ands r0,r0,#3", "cbz r0,stock_deadzone",
@@ -214,7 +243,8 @@ def _native_finish(b, generation, transaction, restore):
         "strobe:", "orr r0,r8,r9", f"tst r0,#{HIGH_DPI_DIRTY | DOWNSHIFT_DIRTY}", "beq transact",
         "movw r2,#0x4700", "movt r2,#0x0100", "str r2,[r11],#4",
         "transact:", "mov r1,sp", "subs r1,r11,r1", "lsrs r1,#2", "mov.w r0,#1", "beq publish",
-        "orr r0,r8,r9", f"strb r0,[r4,#{DIRTY}]", "mov r0,sp", "movs r2,#1", *call(transaction, target=MOUSE),
+        "orr r0,r8,r9", f"strb r0,[r4,#{DIRTY}]", "mov r0,sp", "movs r2,#1",
+        *call(transaction, target=layout.target),
         "publish:", SAVE_PRIMASK, "cpsid i",
         f"ldr r1,={generation:#x}", "ldr r1,[r1]", "cmp r1,r7", "bne stale",
         "cmp r0,#1", "bne failed", f"strb r9,[r4,#{DIRTY}]", "movs r1,#0",
@@ -225,19 +255,22 @@ def _native_finish(b, generation, transaction, restore):
     ])
 
 
-def install(b, *, generation, enqueue, transaction=None, restore=None):
+def install(b, *, generation, enqueue, transaction=None, restore=None, native_layout=NATIVE_RECIPE_LAYOUT):
     if (b.target.model, b.target.role) != (MOUSE.model, MOUSE.role):
         raise ValueError("PONG recipe requires the PONG Mouse APP")
     if transaction is not None:
-        if (restore is None or SNAPSHOT_DIRTY >= MOUSE_POLICY_STATE_BYTES
-                or not MOUSE_QUEUE2 + 4 + 9 * 12 <= generation + 4 <= LANDING_SNAPSHOT
-                or not LANDING_SNAPSHOT + len(LANDING_FIELDS) <= min(MOUSE_RADIO_SHIFT, MOUSE_QUEUE2 + MOUSE_QUEUE_STRIDE)):
+        layout = native_layout
+        if (restore is None or SNAPSHOT_DIRTY >= layout.state_bytes
+                or not layout.queue + layout.record_header + layout.records * 12 <= layout.state
+                or not layout.state + layout.state_bytes <= layout.session_pointer
+                or not generation + 4 <= layout.snapshot
+                or not layout.snapshot + len(LANDING_FIELDS) <= layout.limit):
             raise ValueError("PONG recipe landing snapshot exceeds the native queue tail")
-        return dict(command=_native_command(b, generation, enqueue), generation=generation,
-                    finish=_native_finish(b, generation, transaction, restore), state=MOUSE_POLICY_STATE,
-                    control_offset=CONTROL, effect_offset=EFFECT, state_bytes=MOUSE_POLICY_STATE_BYTES,
-                    landing_snapshot=LANDING_SNAPSHOT, landing_snapshot_bytes=len(LANDING_FIELDS),
-                    landing_standby=_standby_snapshot_marker(b), landing_standby_write=MOUSE_LANDING_STANDBY_WRITE,
+        return dict(command=_native_command(b, generation, enqueue, layout), generation=generation,
+                    finish=_native_finish(b, generation, transaction, restore, layout), state=layout.state,
+                    control_offset=CONTROL, effect_offset=EFFECT, state_bytes=layout.state_bytes,
+                    landing_snapshot=layout.snapshot, landing_snapshot_bytes=len(LANDING_FIELDS),
+                    landing_standby=_standby_snapshot_marker(b, layout), landing_standby_write=layout.standby_site,
                     operation=P.SENSOR_RECIPE, version=P.SENSOR_RECIPE_VERSION, supported=CAPABILITIES,
                     persistence="session-only")
     return dict(command=_command(b, generation, enqueue), generation=generation,
@@ -245,9 +278,9 @@ def install(b, *, generation, enqueue, transaction=None, restore=None):
                 supported=LEGACY_CAPABILITIES, persistence="session-only")
 
 
-def command_lines(metadata):
+def command_lines(metadata, *, target=MOUSE):
     return (P.SENSOR_RECIPE, "sensor_recipe", [
-        "sensor_recipe:", "mov r0,r4", *call(metadata["command"], target=MOUSE),
+        "sensor_recipe:", "mov r0,r4", *call(metadata["command"], target=target),
         "cmp r0,#1", "bne.w bad", "pop {r0-r4,pc}",
     ])
 

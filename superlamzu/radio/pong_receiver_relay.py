@@ -221,7 +221,7 @@ def _verify_pair(mouse, metadata, receive, publish, make_packet, factory_mouse):
         polled, blocking = False, True
         for source in (polled, blocking):
             roundtrip(source, p.GET, p.CAPS, (), None)
-            roundtrip(source, p.GET, p.PRODUCT_VERSION, (), bytes((0, p.PRODUCT_VERSION)) + version_bytes())
+            roundtrip(source, p.GET, p.PRODUCT_VERSION, (), bytes((0, p.PRODUCT_VERSION)) + version_bytes('PONG_ZERO'))
 
         if "debounce" in metadata:
             from superlamzu.inputs import pong_debounce as db

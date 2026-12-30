@@ -20,10 +20,12 @@ ARMED = 1
 SOURCE = Path(__file__).resolve().parents[1] / 'native' / 'ota_mouse.c'
 
 
-def install_worker_image(b, source=SOURCE):
-    images = json.loads(source.with_suffix('.json').read_text(encoding='ascii'))
+def install_worker_image(b, source=SOURCE, *, pong=False):
+    path = source.with_name('ota_mouse_pong.json') if pong else source.with_suffix('.json')
+    images = json.loads(path.read_text(encoding='ascii'))
     text = bytes.fromhex(images['text'])
-    if (sha256(source.read_text(encoding='ascii').encode()).hexdigest() != images['source_sha256']
+    if (images.get('target') != ('PONG_ZERO' if pong else None)
+            or sha256(source.read_text(encoding='ascii').encode()).hexdigest() != images['source_sha256']
             or sha256(text).hexdigest() != images['sha256']):
         raise ValueError('bulk mouse worker and reproducible Thumb image disagree')
     base = b.alloc(source.stem + '_text', text, alignment=4)
@@ -324,9 +326,9 @@ def install_pong(b, query, *, session, owner_offset=PONG_SESSION_OFFSET):
     storage = ota_install.install_pong_storage(b, query)
     storage['write'] = _bound_write(b, MOUSE, storage)
     owner_lookup = pong_session.lookup('r1')
-    code = install_worker_image(b)
+    code = install_worker_image(b, pong=True)
     values = (
-        storage['base'], storage['staging'], storage['span'], MOUSE.SP, MOUSE.RESET,
+        storage['base'], storage['staging'], storage['span'], *ota_install.P_RAM,
         MOUSE_APP_PID, 0x5302C000, 0x53028000, 0x5F99C770, RF_LINK, TRANSPORT, WIRED,
         44, 40, storage['prepare'] | 1, storage['commit'] | 1, storage['write'] | 1,
         MOUSE_ALLOC | 1,

@@ -33,7 +33,7 @@ class PongOtaAdapterTests(unittest.TestCase):
         self.assertLess(image.end - image.base, query["image_len"])
         result = pong_ota.verify_query(image, builder.image, metadata=metadata)
         self.assertEqual(result["result"], "PASS")
-        self.assertEqual(result["capabilities"], query["limit"] | 3)
+        self.assertEqual(result["capabilities"], query["limit"] | 7)
 
     def test_op24_rejects_the_wrong_role(self):
         builder = simulated_tail_builder(RECEIVER_CPURAD.role)

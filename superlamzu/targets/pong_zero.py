@@ -317,6 +317,17 @@ RECEIVER_DELIVERY_SITES = {
     0x0E0C00D4: bytes.fromhex("fff743fb"),                  # native DWC2 enqueue
     0x0E0C2D58: bytes.fromhex("1d180023"),                  # EP81 IN completion callback
 }
+RECEIVER_USB_RATE_SITES = {
+    0x0E0B1CF8: bytes.fromhex("0af092ff"),                  # suspend clears the motion claim
+    0x0E0B2C8E: bytes.fromhex("d3e8ef1f"),                  # reconfigure clears the motion claim
+    0x0E0B2CA8: bytes.fromhex("00f0f8ff"),                  # configure-time RF rate sync
+    0x0E0B2CB8: bytes.fromhex("174b9847"),                  # both resume paths, before publishing state 2
+    0x0E0B3C50: bytes.fromhex("0f4bd3e8af4fc4b9"),          # native RF-up callback's blocked decision
+    0x0E0C2D58: bytes.fromhex("1d180023"),                  # native HID IN completion pointer
+    0x0E0C3D08: bytes.fromhex("2148118002f00afad1e7"),      # motion claim timeout, RAM timer callback
+    0x0E0C4132: bytes.fromhex("062b1ed19df81730a3b9"),      # queued RF link status, RAM worker
+    0x0E0C610C: bytes.fromhex("5ff800f021b10b0e"),          # copied no-wait app queue put veneer
+}
 RECEIVER_STAGING_SITES = {
     0x0E0B3E08: bytes.fromhex("5d180023"),  # native EGU decoded-report callback
     0x0E0BCD5C: bytes.fromhex("08b50020"),
@@ -349,7 +360,7 @@ PATCH_SITES = {
                  {GLOBAL_CLOCK[MOUSE.role]["boot"]: b"\x03"}),
     RECEIVER_CPURAD.role: (RECEIVER_SYNC_SITES | RECEIVER_VERSION_SITES | RECEIVER_RELAY_SITES | RECEIVER_Q5_SITES |
                           RECEIVER_FINE_CAPTURE_SITES | RECEIVER_FINE_CONTROL_SITES | RECEIVER_DELIVERY_SITES |
-                          RECEIVER_STAGING_SITES |
+                          RECEIVER_USB_RATE_SITES | RECEIVER_STAGING_SITES |
                           RECEIVER_CHANNEL_SITES | RECEIVER_OTA_IRQ_SITES |
                           {GLOBAL_CLOCK[RECEIVER_CPURAD.role]["boot"]: b"\x03"}),
 }

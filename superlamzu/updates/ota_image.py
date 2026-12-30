@@ -9,7 +9,7 @@ from pathlib import Path
 from zlib import crc32
 
 from superlamzu.builds import releases
-from superlamzu.updates.ota_install import geometry, H_PREFIX, pong_geometry
+from superlamzu.updates.ota_install import geometry, H_PREFIX, P_MINIMUM, pong_geometry
 from superlamzu.targets.firmware_catalog import WORKSPACE, factory_path
 from superlamzu.builds.hexfile import Image
 
@@ -26,6 +26,8 @@ def writable_app(model):
 
 @lru_cache(maxsize=len(MODELS))
 def minimum_app(model):
+    if model == 'PONG_ZERO':
+        return P_MINIMUM
     factory = Image(factory_path(model, 'mouse'))
     if factory.base != writable_app(model)[0]:
         raise ValueError('factory APP does not start at the selected primary')

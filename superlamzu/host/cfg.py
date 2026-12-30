@@ -35,6 +35,7 @@ class ResponseTimeout(CfgError):
 
 
 PONG_MODEL = "pong-zero"
+PONG_HOP_FAMILIES = {bytes((0, 0, 4, 0)): "thorn", bytes((0, 0, 4, 11)): "lm20"}
 PONG_CPI_STAGES = 6
 PONG_LOD_CODES = {"0.7": 0x87, "1": 0x01, "2": 0x02}
 PONG_EXTENSIONS = frozenset({abi.CAPS, abi.DEBOUNCE, abi.FPS, abi.FPS_CUSTOM, abi.SAVE_ADVANCED,
@@ -239,11 +240,19 @@ class Link(native.Link):
     def require_pong_version(self, endpoint):
         request = native.pkt(endpoint, 2, abi.GROUP, abi.GET, 0, abi.PRODUCT_VERSION)
         reply = self._exchange(request)
-        version = version_bytes()
+        version = version_bytes('PONG_ZERO')
         if (reply[0] != 0xA1 or reply[2:6] != bytes((endpoint, 5, abi.GROUP, abi.GET))
                 or reply[6:11] != bytes((0, abi.PRODUCT_VERSION)) + version):
             current = '.'.join(map(str, version))
             raise ProtocolError(f"PONG target{endpoint} must confirm SUPER v{current} (op23)")
+
+    def pong_receiver_factory_version(self):
+        reply = self._exchange(native.pkt(0, 16, 0, 0x81))
+        # The seventh CPURAD payload byte is runtime status, not part of the identity.
+        if (len(reply) < 13 or reply[:6] != b"\xa1\0\0\x07\0\x81"
+                or int.from_bytes(reply[10:12], 'big') != pong_zero.RECEIVER_APP_PID):
+            raise ProtocolError("invalid PONG receiver GetFW reply")
+        return reply[6:10]
 
 
 class MouseRelayLink(Link):
@@ -1082,9 +1091,10 @@ class Receiver:
         self._model = model
 
     def hop_table(self, family, selection=None):
-        wire_family = 'lm20' if family == PONG_MODEL else family
+        wire_family = None if family == PONG_MODEL else family
 
         def transfer(value=None):
+            nonlocal wire_family
             payload = (0, abi.CUSTOM5, *(() if value is None else value))
             command = abi.GET if value is None else abi.SET
             reply = self.l.xfer(native.pkt(0, len(payload), abi.GROUP, command, *payload))
@@ -1095,6 +1105,8 @@ class Receiver:
                 report = abi.decode_hop_status(reply[6:6+reply[3]])
             except ValueError as exc:
                 raise ProtocolError(str(exc)) from exc
+            if wire_family is None:
+                wire_family = PONG_HOP_FAMILIES.get(self.l.pong_receiver_factory_version())
             if report['receiver'] != wire_family:
                 raise ProtocolError('receiver hop family differs from selected model')
             if report['command_reason'] != 'ok':

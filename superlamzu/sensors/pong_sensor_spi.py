@@ -1,6 +1,6 @@
 """PONG register SPI ownership, PM handoff and native optical settings recovery."""
 from superlamzu.builds.common import assemble
-from superlamzu.platforms.thumb import absolute_jump
+from superlamzu.platforms.thumb import absolute_jump, call
 from superlamzu.targets.pong_zero import (
     MOUSE, MOUSE_CURRENT_THREAD, MOUSE_PAW_THREAD, MOUSE_SENSOR_SPI_ORIGINAL, MOUSE_SENSOR_SPI_SITES,
     MOUSE_TIMER_READY, MOUSE_WARM_SITES as WARM_SITES, mouse_runtime,
@@ -20,13 +20,13 @@ from .pong_sensor_state import (
 )
 
 
-def _bank_restore(b, name, *, warm=False):
+def _bank_restore(b, name, *, warm=False, target=MOUSE):
     cancelled = ("ldrb r1,[r5,#6]", f"tst r1,#{WARM_ACTIVE}", "beq failed") if warm else ()
     return b.code(name, [
         "push {r4-r6,lr}" if warm else "push {r4,lr}", "sub sp,#8",
         *((f"ldr r5,={STATE:#x}",) if warm else ()), f"movs r4,#{BANK_RESTORE_ATTEMPTS}",
-        "again:", "movs r0,#127", "movs r1,#0", *_thumb_call(MOUSE.WR), *cancelled, "cbz r0,next",
-        "movs r0,#127", "mov r1,sp", *_thumb_call(MOUSE.RD), *cancelled, "cbz r0,next",
+        "again:", "movs r0,#127", "movs r1,#0", *call(target.WR, target=target), *cancelled, "cbz r0,next",
+        "movs r0,#127", "mov r1,sp", *call(target.RD, target=target), *cancelled, "cbz r0,next",
         "ldrb r0,[sp]", "cbnz r0,next", "movs r0,#1", "b done",
         "next:", "subs r4,#1", "bne again", *(("failed:",) if warm else ()), "movs r0,#0",
         "done:", "add sp,#8", "pop {r4-r6,pc}" if warm else "pop {r4,pc}", *((".ltorg",) if warm else ()),

@@ -64,14 +64,14 @@ def install(builder, *, link_handler=None, channel_handler=None, bulk_handler=No
         "ldrh r3,[r4,#6]", *routes, f"cmp.w r3,#{p.PRODUCT_VERSION << 8}", "bne unsupported",
         "ldrb r3,[r4,#5]", f"cmp r3,#{p.GET}", "bne invalid",
         "ldrb r3,[r4,#3]", "cmp r3,#2", "bne invalid",
-        *reply_lines(), "b.n ack", *handlers,
+        *reply_lines('PONG_ZERO'), "b.n ack", *handlers,
         "unsupported:", "movs r3,#0xa3", "b.n store",
         "invalid:", "movs r3,#0xa2",
         "store:", f"b.w #{_LOCAL_RELEASE:#x}",
         "ack:", "movs r3,#0xa1", "b.n store", ".ltorg",
     ])
     builder.patch(HOOK, HOOK_PREIMAGE, _dispatch_branches(entry), "PONG CPURAD local vendor Feature dispatch")
-    return dict(operation=p.PRODUCT_VERSION, version=list(version_bytes()))
+    return dict(operation=p.PRODUCT_VERSION, version=list(version_bytes('PONG_ZERO')))
 
 
 def verify(candidate, original, *, entry, retired_sync=False):
@@ -138,7 +138,7 @@ def verify(candidate, original, *, entry, retired_sync=False):
             return b"\xa2" + request[1:3] + b"\0" + request[4:]
         if status != 0xA1:
             return bytes((status,)) + request[1:]
-        return bytes((0xA1, *request[1:3], 5, *request[4:8])) + version_bytes() + request[11:]
+        return bytes((0xA1, *request[1:3], 5, *request[4:8])) + version_bytes('PONG_ZERO') + request[11:]
 
     commands = [(packet(), 0xA1), (packet(status=0xA0, padding=bytes(range(56))), 0xA1)]
     commands.extend((packet(size=n), 0xA2) for n in (0, 1, 3, 58, 59, 255))
@@ -214,6 +214,6 @@ def verify(candidate, original, *, entry, retired_sync=False):
     from .pong_receiver_channel_checks import verify_stock
 
     return dict(result="PASS", commands=len(commands), native_commands=len(stock_requests),
-                native_binding_cases=len(bindings), interleaves=1, version=list(version_bytes()),
+                native_binding_cases=len(bindings), interleaves=1, version=list(version_bytes('PONG_ZERO')),
                 retired_sync_routes=4 if retired_sync else 0,
                 **verify_stock(candidate, original))

@@ -248,7 +248,7 @@ class SelectionAndGuards(CliCase):
                     if req[2] == 2 and fault == 'unlinked':
                         return b'\xa4' + req[1:]
                     bad = fault == ('receiver-version' if req[2] == 0 else 'mouse-version')
-                    response = _reply(req, bytes((0, op)) + (b'\0\3\0' if bad else version_bytes()))
+                    response = _reply(req, bytes((0, op)) + (b'\0\3\0' if bad else version_bytes('PONG_ZERO')))
                     return response[:-1] if req[2] == 0 and fault == 'short-version' else response
                 self.assertEqual(req[2], 2)
                 if op == P.CAPS:
@@ -605,7 +605,7 @@ class ExportedThumb(CliCase):
         configured = json.loads(self.succeeded(f'{cli} custom5 2480 2403 2468 2442 2417', **opts))
         self.assertEqual(configured['receiver'], cfg.PONG_MODEL)
         self.assertEqual(configured['saved_mhz'], [2480, 2403, 2468, 2442, 2417])
-        self.assertEqual(_ops(endpoint), [(0, P.GET, P.PRODUCT_VERSION), (0, P.GET, P.CUSTOM5),
+        self.assertEqual(_ops(endpoint), [(0, P.GET, P.PRODUCT_VERSION), (0, P.GET, P.CUSTOM5), (0, 0x81, None),
                                           (0, P.SET, P.CUSTOM5), (0, P.GET, P.CUSTOM5)])
         self.assertEqual(receiver.cold()['saved_mhz'], configured['saved_mhz'])
         stock = json.loads(self.succeeded(f'{cli} stock', **opts))

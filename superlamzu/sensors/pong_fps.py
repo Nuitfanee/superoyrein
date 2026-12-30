@@ -28,9 +28,9 @@ def _clear(reg, zero):
     return [f"movs {zero},#0", f"strb {zero},[{reg},#{APPLIED}]", f"str {zero},[{reg},#{READBACK}]"]
 
 
-def _worker_start(b, name, *, begin):
+def _worker_start(b, name, *, begin, session_lookup=lookup):
     return b.code(f"pong_fps_{name}", [
-        *lookup("r1"), "beq out", SAVE_PRIMASK, "cpsid i",
+        *session_lookup("r1"), "beq out", SAVE_PRIMASK, "cpsid i",
         *([f"movs r2,#{BUSY}"] if begin else _retire("r1", "r2")),
         *_clear("r1", "r3"), f"strb r2,[r1,#{FLAGS}]", LOAD_PRIMASK,
         "out:", "bx lr",
@@ -78,7 +78,7 @@ def _finish(b, transaction):
     ])
 
 
-def _command(b, ensure, enqueue):
+def _command(b, ensure, enqueue, *, session_lookup=lookup, target=MOUSE):
     return b.code("pong_fps_command", [
         "push {r4-r8,lr}", "mov r4,r0", "ldrb r5,[r4,#7]", f"cmp r5,#{P.FPS}", "beq operation",
         f"cmp r5,#{P.FPS_CUSTOM}", "bne.w bad", "operation:", "ldrb r0,[r4,#6]", "cmp r0,#0", "bne.w bad",
@@ -88,13 +88,13 @@ def _command(b, ensure, enqueue):
         "custom:", "cmp r3,#5", "bne.w bad", "ldrb r7,[r4,#8]", "cmp r7,#0", "beq.w bad",
         "ldrb r8,[r4,#9]", "ldrb r0,[r4,#10]", "cmp r0,#0", "beq.w bad", "cmp r8,r0", "blo.w bad",
         "orr r8,r8,r0,lsl #8", f"movs r6,#{P.CUSTOM_FPS_ID}",
-        "queue:", *call(ensure, target=MOUSE), "cmp r0,#0", "beq.w bad",
+        "queue:", *call(ensure, target=target), "cmp r0,#0", "beq.w bad",
         SAVE_PRIMASK, "cpsid i", f"cmp r6,#{P.CUSTOM_FPS_ID}", "itt eq",
         f"strbeq r7,[r0,#{WANTED}]", f"strheq r8,[r0,#{WANTED + 1}]",
         f"strb r6,[r0,#{REQUESTED}]", *_retire("r0", "r1"), *_clear("r0", "r2"),
-        f"strb r1,[r0,#{FLAGS}]", LOAD_PRIMASK, *call(enqueue, target=MOUSE), "b reply",
+        f"strb r1,[r0,#{FLAGS}]", LOAD_PRIMASK, *call(enqueue, target=target), "b reply",
         "get:", "cmp r3,#2", "bne.w bad",
-        "reply:", SAVE_PRIMASK, "cpsid i", *lookup("r1"), "beq empty",
+        "reply:", SAVE_PRIMASK, "cpsid i", *session_lookup("r1"), "beq empty",
         f"ldrb r0,[r1,#{REQUESTED}]", f"ldrb r2,[r1,#{APPLIED}]", f"ldrb r3,[r1,#{FLAGS}]",
         f"tst r3,#{VERIFIED}", "ite eq", "moveq r3,#1", "movne r3,#0", "b fields",
         "empty:", "movs r0,#0", "movs r2,#0", "movs r3,#1",
@@ -109,7 +109,7 @@ def _command(b, ensure, enqueue):
     ])
 
 
-def _native_finish(b, transaction):
+def _native_finish(b, transaction, *, session_lookup=lookup, target=MOUSE):
     # Stock is implicit after a reload. Restore its three timing bytes only
     # when a previous custom transaction may still own them.
     modes, stock = [], []
@@ -123,7 +123,7 @@ def _native_finish(b, transaction):
         rows += [f"ubfx r1,r7,#{8 * index},#8", f"movw r0,#{page | reg << 8}",
                  "orr r0,r0,r1,lsl #24", f"str r0,[sp,#{offset * 4}]"]
     return b.code("pong_fps_finish", [
-        "push {r4-r7,lr}", "sub sp,#12", "mov r5,r0", "mov r6,r1", *lookup("r4"), "beq.w skip",
+        "push {r4-r7,lr}", "sub sp,#12", "mov r5,r0", "mov r6,r1", *session_lookup("r4"), "beq.w skip",
         SAVE_PRIMASK, "cpsid i", f"ldrb r0,[r4,#{DIRTY}]", "cmp r6,#0", "beq same_mode",
         "movs r0,#0", f"strb r0,[r4,#{DIRTY}]", "b wanted",
         "same_mode:", f"ldrb r2,[r4,#{FLAGS}]", f"cmp r2,#{VERIFIED}", "beq unchanged",
@@ -133,7 +133,7 @@ def _native_finish(b, transaction):
         "load:", f"ldrb r7,[r4,#{WANTED}]", f"ldrh r1,[r4,#{WANTED + 1}]", "orr r7,r7,r1,lsl #8",
         f"movs r0,#{BUSY}", f"strb r0,[r4,#{FLAGS}]", "movs r0,#1", f"strb r0,[r4,#{DIRTY}]",
         LOAD_PRIMASK, f"cmp r6,#{P.CUSTOM_FPS_ID}", "beq transact", *modes, "b skipped_mode", *stock,
-        "transact:", *rows, "mov r0,sp", "movs r1,#3", "movs r2,#1", *call(transaction, target=MOUSE),
+        "transact:", *rows, "mov r0,sp", "movs r1,#3", "movs r2,#1", *call(transaction, target=target),
         "b publish", "skipped_mode:", "movs r0,#0",
         "publish:", SAVE_PRIMASK, "cpsid i", f"ldrb r1,[r4,#{FLAGS}]", f"cmp r1,#{BUSY}", "bne stale",
         "cmp r0,#1", "bne stale", f"strb r6,[r4,#{APPLIED}]", "cmp r6,#0", "it ne", "movne r6,#1",
@@ -143,27 +143,31 @@ def _native_finish(b, transaction):
     ])
 
 
-def install(b, *, transaction, enqueue, lean=False):
+def install(b, *, transaction, enqueue, lean=False, session_lookup=lookup, target=MOUSE):
     """Install thread callbacks; caller qualifies complete recipes and queues requests."""
     if (b.target.model, b.target.role) != (MOUSE.model, MOUSE.role):
         raise ValueError("PONG FPS requires the PONG Mouse APP")
     session = getattr(b, "session", {})
     if not session.get("ensure") or session["bytes"] < SESSION_OFFSET + STATE_BYTES:
         raise ValueError("PONG FPS requires the native Mouse session block")
-    finish = _native_finish if lean else _finish
-    return dict(command=_command(b, session["ensure"], enqueue),
-                **({} if lean else dict(begin=_worker_start(b, "begin", begin=True))),
-                invalidate=_worker_start(b, "invalidate", begin=False),
-                finish=finish(b, transaction),
+    command = _command(b, session["ensure"], enqueue, session_lookup=session_lookup, target=target)
+    begin = {} if lean else dict(begin=_worker_start(b, "begin", begin=True))
+    invalidate = _worker_start(b, "invalidate", begin=False, session_lookup=session_lookup)
+    finish = (_native_finish(b, transaction, session_lookup=session_lookup, target=target)
+              if lean else _finish(b, transaction))
+    return dict(command=command,
+                **begin,
+                invalidate=invalidate,
+                finish=finish,
                 state_offset=SESSION_OFFSET, state_bytes=STATE_BYTES, preset_count=PRESET_COUNT,
                 persistence="session-only", **({"register_readback": False} if lean else {}))
 
 
-def command_lines(metadata):
+def command_lines(metadata, *, target=MOUSE):
     """Register both operations in the PONG Mouse group-1 dispatcher."""
     return ((P.FPS, "fps_get", ["fps_get:", "b fps_pair"]),
             (P.FPS_CUSTOM, "fps_custom", [
-                "fps_custom:", "fps_pair:", "mov r0,r4", *call(metadata["command"], target=MOUSE),
+                "fps_custom:", "fps_pair:", "mov r0,r4", *call(metadata["command"], target=target),
                 "cmp r0,#1", "bne.w bad", "pop {r0-r4,pc}",
             ]))
 

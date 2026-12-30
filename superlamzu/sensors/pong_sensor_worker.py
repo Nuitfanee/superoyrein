@@ -2,6 +2,7 @@
 from superlamzu.builds.common import assemble
 from superlamzu.config import protocol as P
 from superlamzu.delivery.pong_session import lookup
+from superlamzu.platforms.thumb import call
 from superlamzu.targets.pong_zero import (
     MOUSE, MOUSE_CPI_SITES, MOUSE_POLICY_STATE_BYTES, MOUSE_RECIPE_GENERATION, MOUSE_SESSION_POINTER,
     MOUSE_TIMER_READY,
@@ -37,16 +38,16 @@ def _config_enqueue(b):
     ])
 
 
-def _write_timing_rows(b):
+def _write_timing_rows(b, *, target=MOUSE):
     # These rows are write-only: bank, address, reserved, value.
     return b.code("pong_fps_write_rows", [
         "push {r4-r8,lr}", "mov r4,r0", "mov r5,r1", "movs r6,#255",
         "row:", "ldrb r1,[r4]", "cmp r1,r6", "beq selected", "mov r6,r1",
-        "movs r0,#127", *_thumb_call(MOUSE.WR), "cbz r0,failed",
-        "selected:", "ldrb r0,[r4,#1]", "ldrb r1,[r4,#3]", *_thumb_call(MOUSE.WR), "cbz r0,failed",
+        "movs r0,#127", *call(target.WR, target=target), "cbz r0,failed",
+        "selected:", "ldrb r0,[r4,#1]", "ldrb r1,[r4,#3]", *call(target.WR, target=target), "cbz r0,failed",
         "adds r4,#4", "subs r5,#1", "bne row", "movs r7,#1", "b restore",
         "failed:", "movs r7,#0", "restore:", "movs r5,#3",
-        "bank0:", "movs r0,#127", "movs r1,#0", *_thumb_call(MOUSE.WR), "cbnz r0,done",
+        "bank0:", "movs r0,#127", "movs r1,#0", *call(target.WR, target=target), "cbnz r0,done",
         "subs r5,#1", "bne bank0", "movs r7,#2", "done:", "mov r0,r7", "pop {r4-r8,pc}",
     ])
 
