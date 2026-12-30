@@ -6,20 +6,15 @@ SuperOyrein 基于 [SuperLamzu](https://github.com/Nuitfanee/SuperLamzu)，为�
 
 ## 下载
 
-Windows x64 单文件烧录器 · [v0.4.1 发布说明与 SHA-256](https://github.com/Nuitfanee/superoyrein/releases/tag/v0.4.1)
-
-- [SuperOyrein-PONG_ZERO-0.4.1-00.00.04.11-windows-x64.exe](https://github.com/Nuitfanee/superoyrein/releases/download/v0.4.1/SuperOyrein-PONG_ZERO-0.4.1-00.00.04.11-windows-x64.exe)
-- [SuperOyrein-PONG_ZERO-0.4.1-00.00.04.00-windows-x64.exe](https://github.com/Nuitfanee/superoyrein/releases/download/v0.4.1/SuperOyrein-PONG_ZERO-0.4.1-00.00.04.00-windows-x64.exe)
+[下载 Windows x64 单文件烧录器（v0.4.1，原厂基底 00.00.04.00）](https://github.com/Nuitfanee/superoyrein/releases/download/v0.4.1/SuperOyrein-PONG_ZERO-0.4.1-00.00.04.00-windows-x64.exe) · [发布说明与 SHA-256](https://github.com/Nuitfanee/superoyrein/releases/tag/v0.4.1)
 
 ## 支持设备
 
 | 鼠标 | 配套接收器 | 原厂构建基底 |
 | --- | --- | --- |
-| 破荒·零（PONG ZERO / DM196，nRF54H20、PAW3950），USB `373E:0085` | PONG ZERO 8K Dongle（H20），USB `373E:0086` | `00.00.04.11` 或 `00.00.04.00` |
+| 破荒·零（PONG ZERO / DM196，nRF54H20、PAW3950），USB `373E:0085` | PONG ZERO 8K Dongle（H20），USB `373E:0086` | `00.00.04.00` |
 
-两套固件的 SUPER 版本均为 `v0.4.1`。每套的鼠标和接收器采用相同原厂基底，包含对应的原厂恢复镜像。安装和恢复只处理鼠标 APP 和接收器 CPURAD APP，保留接收器的原厂 CPUAPP。
-
-两版沿用各自的原厂无线运动格式：`.04.00` 的运动包每包一笔；`.04.11` 在 1K、2K、4K 每包最多两笔，由接收器按顺序分别向电脑上报，8K 每包一笔。`.04.11` 配套另修复了 USB 暂停期间无线重连并协商新回报率后，恢复时可能沿用旧回报率并使移动报告积压的问题。修复已通过离线 Thumb 回放，实机仍待验证。
+公开烧录器内置基于 `00.00.04.00` 的 SUPER `v0.4.1` 配套和同版原厂恢复镜像。无线移动沿用原厂每包一笔位移的方式。安装和恢复只处理鼠标 APP 和接收器 CPURAD APP，保留接收器的原厂 CPUAPP。
 
 ## 当前功能
 
@@ -42,21 +37,21 @@ Windows x64 单文件烧录器 · [v0.4.1 发布说明与 SHA-256](https://githu
 
 ## 安装与恢复原厂
 
-[Windows 烧录器](#下载)内置 SUPER 和原厂恢复镜像，需要 Windows 10/11 x64 和 Microsoft Edge WebView2 Runtime。按目标原厂基底选择 EXE。首次安装或恢复原厂时，同时通过 USB 连接鼠标与配套接收器，再选择「安装 SUPER」或「恢复原厂」。有线流程先处理接收器，再处理鼠标。
+[Windows 烧录器](#下载)需要 Windows 10/11 x64 和 Microsoft Edge WebView2 Runtime。首次安装或恢复原厂时，同时通过 USB 连接鼠标与配套接收器，再选择「安装 SUPER」或「恢复原厂」。有线流程先处理接收器，再处理鼠标。
 
 刷写前请阅读[风险与责任](#风险与责任)。自行从源码构建时，按[构建指南](docs/build.md)准备原厂输入并离线验证。
 
 ## 无线快传
 
-已安装兼容 SUPER 的 PONG ZERO 可使用无线快传（OTA）。只把配套 8K 接收器接到 USB，拔下鼠标线，唤醒已配对且电量充足的鼠标。烧录器会读取设备的快传能力；能力满足时，支持在两种原厂基底之间双向切换，也支持重刷同一版本。首次安装、恢复原厂、预检未通过或快传未完成时，按烧录器指引使用[有线流程](#安装与恢复原厂)。
+已安装兼容 SUPER 的 PONG ZERO 可使用无线快传（OTA）。只把配套 8K 接收器接到 USB，拔下鼠标线，唤醒已配对且电量充足的鼠标。烧录器会读取设备的快传能力，预检通过后可更新至本版或重刷。首次安装、恢复原厂、预检未通过或快传未完成时，按烧录器指引使用[有线流程](#安装与恢复原厂)。
 
-Windows 烧录器通过预检后先无线更新鼠标，等鼠标重连并通过版本、APP 长度和 CRC32 校验，再经 USB 更新接收器 CPURAD。下方命令行流程只更新鼠标 APP。更换原厂基底时，建议使用 Windows 烧录器完成双端更新。
+Windows 烧录器通过预检后先无线更新鼠标，等鼠标重连并通过版本、APP 长度和 CRC32 校验，再经 USB 更新接收器 CPURAD。下方命令行流程只更新鼠标 APP；更新成套固件时请使用 Windows 烧录器。
 
-先用 `list` 找到 PID 为 `0086` 的接收器序列号。`plan` 离线复核本地构建的配套镜像，输出待写入 APP 的长度、CRC32 和 SHA-256；`status` 查询所选设备的快传状态，接收器空闲时也会显示双端 SUPER 版本。以下命令使用默认 `.04.11` 目标；选择 `.04.00` 时，在 `plan` 和 `update` 命令中加 `--factory-version 00.00.04.00`。
+先用 `list` 找到 PID 为 `0086` 的接收器序列号。`plan` 离线复核本地构建的 `00.00.04.00` 配套镜像，输出待写入 APP 的长度、CRC32 和 SHA-256；`status` 查询所选设备的快传状态，接收器空闲时也会显示双端 SUPER 版本。
 
 ```powershell
 python -m superlamzu ota list
-python -m superlamzu ota plan --model PONG_ZERO
+python -m superlamzu ota plan --model PONG_ZERO --factory-version 00.00.04.00
 $serial = '<配套接收器序列号>'
 python -m superlamzu ota status --model PONG_ZERO --receiver-serial $serial
 ```
@@ -65,7 +60,7 @@ python -m superlamzu ota status --model PONG_ZERO --receiver-serial $serial
 
 ```powershell
 $job = '.\backups\pong-zero-ota-01'
-python -m superlamzu ota update --model PONG_ZERO --receiver-serial $serial --job $job
+python -m superlamzu ota update --model PONG_ZERO --factory-version 00.00.04.00 --receiver-serial $serial --job $job
 ```
 
 工具会核对设备和快传能力，将新 APP 分段传入鼠标的暂存区，完整性校验通过后才提交安装。收到安装确认后，还要等鼠标重连并核对运行 APP 的长度和 CRC32，才算完成。
@@ -83,7 +78,7 @@ python -m superlamzu cfg --mouse pong-zero get lod-raw
 python -m superlamzu cfg --via receiver hop-table --receiver pong-zero
 ```
 
-按[构建指南](docs/build.md)准备所选版本的两份原厂 APP，即可在本地离线生成并复核配套镜像。
+按[构建指南](docs/build.md)准备 `00.00.04.00` 的两份原厂 APP，即可在本地离线生成并复核公开烧录器的配套镜像。
 
 ## 来源与许可
 
