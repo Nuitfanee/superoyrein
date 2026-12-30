@@ -9,7 +9,7 @@ SuperOyrein 基于 [SuperLamzu](https://github.com/Nuitfanee/SuperLamzu)，为�
 两份 Windows x64 单文件烧录器及内置 SUPER 固件均为 `v0.4.2`，按原厂基底任选其一。[发布说明与 SHA-256](https://github.com/Nuitfanee/superoyrein/releases/tag/v0.4.2)
 
 - [下载 00.00.04.11 基底](https://github.com/Nuitfanee/superoyrein/releases/download/v0.4.2/SuperOyrein-PONG_ZERO-0.4.2-00.00.04.11-windows-x64.exe)：修复 SUPER 继承自原厂 `00.00.04.11` 的接收器 USB 同步超时后无线回报率减半问题。
-- [下载 00.00.04.00 基底](https://github.com/Nuitfanee/superoyrein/releases/download/v0.4.2/SuperOyrein-PONG_ZERO-0.4.2-00.00.04.00-windows-x64.exe)：沿用原厂每个无线运动包传一笔位移的方式。如果使用 `.04.11` 后仍有拖拽感、回报率异常或其他问题，请使用这份烧录器选择「安装 SUPER」。
+- [下载 00.00.04.00 基底](https://github.com/Nuitfanee/superoyrein/releases/download/v0.4.2/SuperOyrein-PONG_ZERO-0.4.2-fallback-00.00.04.00-windows-x64.exe)：沿用原厂每个无线运动包传一笔位移的方式。如果使用 `.04.11` 后仍有拖拽感、回报率异常或其他问题，请使用这份烧录器选择「安装 SUPER」。
 
 ## 支持设备
 
